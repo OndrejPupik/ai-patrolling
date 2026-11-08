@@ -19,7 +19,26 @@ from gymnasium import spaces
 from ai_patrolling.rendering import draw
 
 
+REWARD_MODES = ("mean", "max_cleared")
+
+
 class PatrolEnv(gym.Env):
+    """
+    reward_mode:
+      "mean"        -- reward = -mean(idleness) each step. Optimizes average
+                        staleness across the graph; doesn't directly care
+                        which node is worst.
+      "max_cleared" -- reward = the idleness value just cleared (how stale
+                        the node you moved to was, right before resetting
+                        it to 0). Directly rewards visiting whatever node
+                        has been neglected longest, which is what actually
+                        drives down *max* idleness; also much less sparse
+                        than reward = -max(idleness) would be, since it's
+                        tied to the action just taken instead of whichever
+                        node happens to be worst right now.
+    Both modes still apply the -1 invalid-move penalty.
+    """
+
     metadata = {"render_modes": ["human", "rgb_array"], "render_fps": 10}
 
     def __init__(
@@ -28,15 +47,18 @@ class PatrolEnv(gym.Env):
         max_steps: int = 200,
         start_node: int | None = None,
         render_mode: str | None = None,
+        reward_mode: str = "mean",
     ):
         assert set(graph.nodes) == set(range(graph.number_of_nodes())), (
             "graph nodes must be labeled 0..N-1 (see ai_patrolling.graphs builders)"
         )
+        assert reward_mode in REWARD_MODES, f"reward_mode must be one of {REWARD_MODES}"
         self.graph = graph
         self.n = graph.number_of_nodes()
         self.max_steps = max_steps
         self.start_node = start_node
         self.render_mode = render_mode
+        self.reward_mode = reward_mode
 
         self._neighbors = [sorted(graph.neighbors(i)) for i in range(self.n)]
 
@@ -88,7 +110,8 @@ class PatrolEnv(gym.Env):
         action = int(action)
         neighbors = self._neighbors[self.agent_node]
 
-        if action in neighbors:
+        moved = action in neighbors
+        if moved:
             elapsed = self.graph.edges[self.agent_node, action]["weight"]
             self.agent_node = action
             invalid_penalty = 0.0
@@ -99,10 +122,16 @@ class PatrolEnv(gym.Env):
 
         self.idleness += elapsed
         self.time += elapsed
+        # Staleness of the arrived-at node right before it resets -- 0 if we
+        # didn't actually move anywhere (invalid action).
+        cleared_idleness = float(self.idleness[self.agent_node]) if moved else 0.0
         self.idleness[self.agent_node] = 0.0
         self.steps += 1
 
-        reward = -float(self.idleness.mean()) + invalid_penalty
+        if self.reward_mode == "mean":
+            reward = -float(self.idleness.mean()) + invalid_penalty
+        else:  # "max_cleared"
+            reward = cleared_idleness + invalid_penalty
         terminated = False
         truncated = self.steps >= self.max_steps
 

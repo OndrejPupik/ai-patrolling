@@ -21,11 +21,38 @@ along:
 ```
 idleness[i] += Δt                for every node i
 idleness[agent_node] = 0         after the move
-reward = -mean(idleness)         (+ a -1 penalty for an invalid move)
 ```
 
-Minimizing `-reward` summed over an episode is equivalent to minimizing
-average idleness over time, the most common patrolling objective.
+There are two objectives you might care about, and `PatrolEnv` supports a
+reward for each (`reward_mode=`):
+
+- **`"mean"`** (default): `reward = -mean(idleness)`, plus a -1 penalty for
+  an invalid move. Minimizes *average* staleness across the graph.
+- **`"max_cleared"`**: `reward = idleness[agent_node]` measured right
+  before it resets (i.e. how stale the node you just reached was), plus
+  the same -1 invalid-move penalty. This pushes the agent toward whatever
+  node has been neglected longest, which is what actually drives down
+  *max* idleness — the worst-case staleness anywhere in the graph. A
+  direct `reward = -max(idleness)` would also target max idleness, but
+  it's sparser: the reward each step depends on whichever node happens to
+  be worst right now, not on the move you just made, so it's harder to
+  learn from.
+
+## Non-learned baseline: cyclic (TSP-tour) patrol
+
+`src/ai_patrolling/baselines.py` has `CyclicPolicy`: it computes a single
+closed tour visiting every node (via networkx's TSP approximation) and
+loops it forever, ignoring the observation entirely. For a single agent
+this is close to optimal for minimizing *max* idleness — since each node
+is revisited at most once per lap, no node's idleness can exceed the
+tour's total length. `tests/test_baselines.py` asserts exactly that bound
+empirically. Run `examples/compare_baselines.py` to see it beat a random
+policy on both mean and max idleness across all four graph types (e.g. on
+a 4x4 grid: random hits max idleness ~100, cyclic stays under its ~18
+tour-length bound).
+
+This baseline is also the benchmark an RL agent should be compared
+against, not just against random.
 
 ## Layout
 
@@ -36,9 +63,15 @@ average idleness over time, the most common patrolling objective.
   registered as `"Patrolling-v0"`.
 - `src/ai_patrolling/rendering.py` — matplotlib drawing: nodes colored by
   idleness (pale = fresh, dark red = stale), agent marked with a blue ring.
+- `src/ai_patrolling/baselines.py` — `CyclicPolicy`, a non-learned
+  fixed-tour patrol strategy (see below).
 - `examples/random_rollout.py` — runs a random policy and saves a GIF.
-- `tests/test_env.py` — sanity checks (reset/step shapes, idleness growth,
-  invalid-move handling, truncation, rendering, `gym.make` registration).
+- `examples/compare_baselines.py` — runs random vs. `CyclicPolicy` and
+  prints their mean/max idleness side by side.
+- `tests/test_env.py`, `tests/test_baselines.py` — sanity checks (reset/
+  step shapes, idleness growth, both reward modes, invalid-move handling,
+  truncation, rendering, `gym.make` registration, the cyclic policy's
+  max-idleness bound).
 
 ## Environment API
 

@@ -29,6 +29,17 @@ def test_step_moves_to_neighbor_and_resets_idleness(env):
     assert reward <= 0.0
 
 
+def test_max_cleared_reward_equals_staleness_of_visited_node():
+    env = PatrolEnv(cycle_graph(6), max_steps=50, reward_mode="max_cleared")
+    env.reset(seed=0)
+    mask = env.action_masks()
+    action = mask.nonzero()[0][0]
+    # nothing visited yet, so the target node's idleness is just this step's elapsed time
+    expected = env.graph.edges[env.agent_node, action]["weight"]
+    obs, reward, terminated, truncated, info = env.step(action)
+    assert reward == pytest.approx(expected)
+
+
 def test_invalid_action_is_penalized_and_agent_stays(env):
     env.reset(seed=0)
     mask = env.action_masks()
