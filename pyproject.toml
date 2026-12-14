@@ -12,13 +12,21 @@ dependencies = [
     "matplotlib>=3.11.2",
     "networkx>=3.7",
     "numpy>=2.5.4",
+    "sb3-contrib>=2.9.2",
+    "torch>=2.0.0",
 ]
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]
 build-backend = "uv_build"
 
-[dependency-groups]
-dev = [
-    "pytest>=9.2.0",
-]
+# CPU-only torch build: this env is tiny (a few dozen nodes) so there's
+# nothing for a GPU to accelerate, and the default PyPI torch wheel drags
+# in several GB of unused CUDA/triton libraries.
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
